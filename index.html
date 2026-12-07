@@ -7,7 +7,7 @@
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: 'Segoe UI', Arial, sans-serif;
+    font-family: "Clear Sans", "Helvetica Neue", Arial, sans-serif;
     background: #faf8ef;
     display: flex;
     flex-direction: column;
@@ -51,17 +51,18 @@
   .score-box .value { font-size: 22px; font-weight: 700; }
   .score-addition {
     position: absolute;
+    top: 25px;
     right: 10px;
-    color: rgba(119, 110, 101, 0.9);
-    font-size: 22px;
-    font-weight: 700;
+    color: #776e65;
+    font-size: 21px;
+    font-weight: bold;
     z-index: 100;
-    animation: move-up 600ms ease-in forwards;
+    animation: move-up 600ms ease;
     pointer-events: none;
   }
   @keyframes move-up {
-    0% { top: 10px; opacity: 1; }
-    100% { top: -30px; opacity: 0; }
+    0% { top: 25px; opacity: 1; }
+    100% { top: -20px; opacity: 0; }
   }
   .board-container {
     position: relative;
@@ -77,23 +78,23 @@
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     grid-template-rows: repeat(4, 1fr);
-    gap: 10px;
+    gap: 15px;
   }
   .board-bg .cell {
     background: #cdc1b4;
-    border-radius: 8px;
+    border-radius: 3px;
   }
   .tile-layer {
     position: absolute;
-    top: 10px;
-    left: 10px;
-    width: calc(100% - 20px);
-    height: calc(100% - 20px);
+    top: 15px;
+    left: 15px;
+    width: calc(100% - 30px);
+    height: calc(100% - 30px);
     pointer-events: none;
   }
   .tile {
     position: absolute;
-    border-radius: 8px;
+    border-radius: 3px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -103,9 +104,10 @@
     z-index: 1;
     /* Dynamic position via CSS custom properties */
     transform: translate(calc(var(--tx) * 1px), calc(var(--ty) * 1px));
+    padding: 5px;
   }
   .tile .tile-inner {
-    border-radius: 8px;
+    border-radius: 3px;
     text-align: center;
     font-weight: 800;
     z-index: 10;
@@ -129,12 +131,12 @@
   .tile-16   { background: #f59563; color: #f9f6f2; }
   .tile-32   { background: #f67c5f; color: #f9f6f2; }
   .tile-64   { background: #f65e3b; color: #f9f6f2; }
-  .tile-128  { background: #edcf72; color: #f9f6f2; }
-  .tile-256  { background: #edcc61; color: #f9f6f2; }
-  .tile-512  { background: #edc850; color: #f9f6f2; }
-  .tile-1024 { background: #edc53f; color: #f9f6f2; }
-  .tile-2048 { background: #edc22e; color: #f9f6f2; }
-  .tile-super { background: #3c3a32; color: #f9f6f2; }
+  .tile-128  { background: #edcf72; color: #f9f6f2; box-shadow: 0 0 30px 10px rgba(243, 215, 116, 0.2381), inset 0 0 0 1px rgba(255, 255, 255, 0.14286); }
+  .tile-256  { background: #edcc61; color: #f9f6f2; box-shadow: 0 0 30px 10px rgba(243, 215, 116, 0.31746), inset 0 0 0 1px rgba(255, 255, 255, 0.17647); }
+  .tile-512  { background: #edc850; color: #f9f6f2; box-shadow: 0 0 30px 10px rgba(243, 215, 116, 0.39683), inset 0 0 0 1px rgba(255, 255, 255, 0.21053); }
+  .tile-1024 { background: #edc53f; color: #f9f6f2; box-shadow: 0 0 30px 10px rgba(243, 215, 116, 0.47619), inset 0 0 0 1px rgba(255, 255, 255, 0.24706); }
+  .tile-2048 { background: #edc22e; color: #f9f6f2; box-shadow: 0 0 30px 10px rgba(243, 215, 116, 0.55556), inset 0 0 0 1px rgba(255, 255, 255, 0.28235); }
+  .tile-super { background: #3c3a32; color: #f9f6f2; box-shadow: 0 0 30px 10px rgba(243, 215, 116, 0.64286), inset 0 0 0 1px rgba(255, 255, 255, 0.31429); }
   @keyframes pop {
     0% { transform: scale(0); }
     50% { transform: scale(1.2); }
@@ -166,7 +168,7 @@
     position: absolute;
     inset: 0;
     background: rgba(238, 228, 218, 0.73);
-    border-radius: 12px;
+    border-radius: 6px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -181,15 +183,47 @@
     pointer-events: all;
   }
   .overlay h2 {
-    font-size: 48px;
+    font-size: 60px;
+    font-weight: bold;
     color: #776e65;
-    margin-bottom: 16px;
+    margin-bottom: 20px;
+  }
+  .overlay .overlay-buttons {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .overlay button {
+    background: #8f7a66;
+    color: #f9f6f2;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 3px;
+    font-size: 18px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .overlay button:hover { background: #9f8b77; }
+  .overlay button:active { background: #7f6a56; }
+  .overlay .keep-going {
+    display: none;
+  }
+  .overlay.game-won .keep-going {
+    display: inline-block;
   }
   .swipe-hint {
     margin-top: 12px;
     color: #776e65;
     font-size: 14px;
     opacity: 0.6;
+  }
+  .game-intro {
+    margin-top: 4px;
+    font-size: 16px;
+    color: #776e65;
+    line-height: 1.4;
   }
   .save-indicator {
     margin-top: 8px;
@@ -201,11 +235,26 @@
   .save-indicator.show {
     opacity: 0.6;
   }
+  .how-to-play {
+    width: min(420px, 90vw);
+    margin-top: 16px;
+    color: #776e65;
+    font-size: 14px;
+    line-height: 1.6;
+    text-align: center;
+    opacity: 0.8;
+  }
+  .how-to-play strong {
+    font-weight: bold;
+  }
 </style>
 </head>
 <body>
 <div class="header">
-  <h1>2048</h1>
+  <div>
+    <h1>2048</h1>
+    <p class="game-intro">Join the numbers and get to the <strong>2048 tile!</strong></p>
+  </div>
   <div class="scores">
     <div class="score-box" id="scoreBox">
       <div class="label">Score</div>
@@ -228,7 +277,10 @@
   <div class="tile-layer" id="tileLayer"></div>
   <div class="overlay" id="overlay">
     <h2 id="overlay-text">Game Over!</h2>
-    <button onclick="game.restart()">Try Again</button>
+    <div class="overlay-buttons">
+      <button class="keep-going" onclick="game.keepPlaying = true; game.overlay.classList.remove('active')">Keep Going</button>
+      <button onclick="game.restart()">Try Again</button>
+    </div>
   </div>
 </div>
 
@@ -236,6 +288,9 @@
   <button onclick="game.saveState()">Save</button>
   <button onclick="game.loadState()">Load</button>
   <button onclick="game.restart()">New Game</button>
+</div>
+<div class="how-to-play">
+  <p><strong>How to play:</strong> Use your <strong>arrow keys</strong> or <strong>swipe</strong> to move tiles. Tiles with the same number <strong>merge</strong> when they touch. Add them up to reach <strong>2048!</strong></p>
 </div>
 <div class="swipe-hint">Swipe to move tiles</div>
 <div class="save-indicator" id="saveIndicator">State saved</div>
@@ -352,7 +407,7 @@ class Game2048 {
     this.overlayText = document.getElementById('overlay-text');
     this.saveIndicator = document.getElementById('saveIndicator');
     this.cellSize = 0;
-    this.gap = 10;
+    this.gap = 15;
     this.init();
     this.setupTouch();
     this.setupKeys();
@@ -379,7 +434,7 @@ class Game2048 {
     this.actuate();
   }
 
-  restart() { this.init(); }
+  restart() { this.init(); this.overlay.classList.remove('game-won'); }
 
   saveState() {
     const state = {
@@ -518,7 +573,7 @@ class Game2048 {
 
       if (this.won && !this.keepPlaying) {
         this.overlayText.textContent = 'You Win!';
-        this.overlay.classList.add('active');
+        this.overlay.classList.add('active', 'game-won');
       } else if (!this.canMove()) {
         this.over = true;
         this.overlayText.textContent = 'Game Over!';
