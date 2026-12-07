@@ -608,10 +608,10 @@ class Game2048 {
     if (tile.previousPosition) {
       // Tile moved: start from previous position, then CSS transition animates to new position
       const prevPosClass = `tile-position-${tile.previousPosition.x + 1}-${tile.previousPosition.y + 1}`;
-      wrapper.className = `tile ${prevPosClass}`;
+      wrapper.className = `tile tile-${tile.value} ${prevPosClass}`;
       // Force reflow so the browser registers the old position first
       void wrapper.offsetWidth;
-      wrapper.className = `tile ${posClass}`;
+      wrapper.className = `tile tile-${tile.value} ${posClass}`;
     } else if (tile.mergedFrom) {
       // This is a merged tile: render the source tiles first, then this one
       classes.push('tile-merged');
@@ -645,7 +645,7 @@ class Game2048 {
     wrapper.style.width = this.cellSize + 'px';
     wrapper.style.height = this.cellSize + 'px';
     wrapper.style.transform = `translate(${posX}px, ${posY}px)`;
-    wrapper.style.transition = 'transform 0.15s ease-in-out';
+    wrapper.style.transition = 'transform 0.1s ease-in-out';
 
     this.tileLayer.appendChild(wrapper);
   }
