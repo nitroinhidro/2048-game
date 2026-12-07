@@ -101,6 +101,8 @@
     color: #776e65;
     background: #eee4da;
     z-index: 1;
+    /* Dynamic position via CSS custom properties */
+    transform: translate(calc(var(--tx) * 1px), calc(var(--ty) * 1px));
   }
   .tile .tile-inner {
     border-radius: 8px;
@@ -457,7 +459,14 @@ class Game2048 {
     const traversals = this.buildTraversals(vector);
     let moved = false;
 
-    this.prepareTiles();
+    // Save existing tiles BEFORE prepareTiles (so we don't clear mergedFrom on the new merged tile)
+    const existingTiles = new Set();
+    this.grid.eachCell((x, y) => {
+      const tile = this.grid.cells[x][y];
+      if (tile) existingTiles.add(tile);
+    });
+
+    this.prepareTiles(existingTiles);
 
     traversals.x.forEach(x => {
       traversals.y.forEach(y => {
@@ -518,11 +527,15 @@ class Game2048 {
     }
   }
 
-  prepareTiles() {
+  prepareTiles(existingTiles) {
     this.grid.eachCell((x, y) => {
       const tile = this.grid.cells[x][y];
       if (tile) {
-        tile.mergedFrom = null;
+        // Only clear mergedFrom for tiles that existed before the move
+        // (not for newly created merged tiles)
+        if (existingTiles.has(tile)) {
+          tile.mergedFrom = null;
+        }
         tile.savePosition();
       }
     });
@@ -586,6 +599,20 @@ class Game2048 {
   }
 
   // -----------------------------------------------------------------
+  // Font size based on tile value and cell size
+  // -----------------------------------------------------------------
+  getFontSize(value, cellSize) {
+    // Scale font relative to cell size (cells are ~80-105px)
+    const base = cellSize * 0.5;
+    const digits = value.toString().length;
+    if (digits <= 1) return base;
+    if (digits === 2) return base * 0.85;
+    if (digits === 3) return base * 0.7;
+    if (digits === 4) return base * 0.58;
+    return base * 0.48;
+  }
+
+  // -----------------------------------------------------------------
   // Rendering: follows original 2048 html_actuator.js pattern
   // -----------------------------------------------------------------
   actuate() {
@@ -606,15 +633,20 @@ class Game2048 {
     const wrapper = document.createElement('div');
     const inner = document.createElement('div');
 
-    // Position class
-    const posClass = `tile-position-${tile.x + 1}-${tile.y + 1}`;
-    let classes = ['tile', `tile-${tile.value}`, posClass];
+    // Position via CSS custom properties for dynamic layout
+    const tx = tile.x * (this.cellSize + this.gap);
+    const ty = tile.y * (this.cellSize + this.gap);
+    wrapper.style.setProperty('--tx', tx);
+    wrapper.style.setProperty('--ty', ty);
 
+    let classes = ['tile', `tile-${tile.value}`];
     if (tile.value > 2048) classes.push('tile-super');
 
-    // Inner div
+    // Inner div with dynamic font size
     inner.classList.add('tile-inner');
     inner.textContent = tile.value;
+    const fontSize = this.getFontSize(tile.value, this.cellSize);
+    inner.style.fontSize = fontSize + 'px';
     wrapper.appendChild(inner);
 
     // Size
@@ -626,14 +658,14 @@ class Game2048 {
       wrapper.setAttribute('class', classes.join(' '));
       const prevX = tile.previousPosition.x * (this.cellSize + this.gap);
       const prevY = tile.previousPosition.y * (this.cellSize + this.gap);
-      wrapper.style.transform = `translate(${prevX}px, ${prevY}px)`;
+      wrapper.style.setProperty('--tx', prevX);
+      wrapper.style.setProperty('--ty', prevY);
 
       // Add moving class to enable transition, then update position
       wrapper.classList.add('moving');
       window.requestAnimationFrame(() => {
-        const curX = tile.x * (this.cellSize + this.gap);
-        const curY = tile.y * (this.cellSize + this.gap);
-        wrapper.style.transform = `translate(${curX}px, ${curY}px)`;
+        wrapper.style.setProperty('--tx', tile.x * (this.cellSize + this.gap));
+        wrapper.style.setProperty('--ty', tile.y * (this.cellSize + this.gap));
       });
     }
     // --- Merged tile: render at destination, then render source tiles ---
