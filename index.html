@@ -40,6 +40,7 @@
     border-radius: 6px;
     text-align: center;
     min-width: 80px;
+    position: relative;
   }
   .score-box .label {
     font-size: 11px;
@@ -48,6 +49,20 @@
     opacity: 0.8;
   }
   .score-box .value { font-size: 22px; font-weight: 700; }
+  .score-addition {
+    position: absolute;
+    right: 10px;
+    color: rgba(119, 110, 101, 0.9);
+    font-size: 22px;
+    font-weight: 700;
+    z-index: 100;
+    animation: move-up 600ms ease-in forwards;
+    pointer-events: none;
+  }
+  @keyframes move-up {
+    0% { top: 10px; opacity: 1; }
+    100% { top: -30px; opacity: 0; }
+  }
   .board-container {
     position: relative;
     width: min(420px, 90vw);
@@ -85,15 +100,26 @@
     font-weight: 800;
     color: #776e65;
     background: #eee4da;
-    transition: transform 0.1s ease-in-out;
     z-index: 1;
   }
-  .tile.tile-new {
-    animation: tile-pop 0.2s ease;
+  .tile .tile-inner {
+    border-radius: 8px;
+    text-align: center;
+    font-weight: 800;
+    z-index: 10;
   }
-  .tile.tile-merged {
-    z-index: 2;
-    animation: tile-pop 0.2s ease;
+  /* Slide transition on the wrapper */
+  .tile.moving {
+    transition: transform 100ms ease-in-out;
+  }
+  /* Merged tile inner gets pop animation */
+  .tile-merged .tile-inner {
+    z-index: 20;
+    animation: pop 200ms ease 100ms backwards;
+  }
+  /* New tile inner gets appear animation */
+  .tile-new .tile-inner {
+    animation: appear 200ms ease 100ms backwards;
   }
   .tile-2    { background: #eee4da; }
   .tile-4    { background: #ede0c8; }
@@ -107,10 +133,14 @@
   .tile-1024 { background: #edc53f; color: #f9f6f2; }
   .tile-2048 { background: #edc22e; color: #f9f6f2; }
   .tile-super { background: #3c3a32; color: #f9f6f2; }
-  @keyframes tile-pop {
-    0% { transform: scale(1); }
-    50% { transform: scale(1.15); }
+  @keyframes pop {
+    0% { transform: scale(0); }
+    50% { transform: scale(1.2); }
     100% { transform: scale(1); }
+  }
+  @keyframes appear {
+    0% { opacity: 0; transform: scale(0); }
+    100% { opacity: 1; transform: scale(1); }
   }
   .controls {
     margin-top: 16px;
@@ -175,7 +205,7 @@
 <div class="header">
   <h1>2048</h1>
   <div class="scores">
-    <div class="score-box">
+    <div class="score-box" id="scoreBox">
       <div class="label">Score</div>
       <div class="value" id="score">0</div>
     </div>
@@ -211,14 +241,13 @@
 <script>
 // ===================================================================
 // Tile: an individual tile object that persists across moves.
-// This is the key to correct game logic and smooth animation.
 // ===================================================================
 function Tile(x, y, value) {
   this.x = x;
   this.y = y;
-  this.value = value;
+  this.value = value || 2;
   this.previousPosition = null;
-  this.mergedFrom = null; // array of tiles that merged to create this one
+  this.mergedFrom = null;
 }
 
 Tile.prototype.savePosition = function () {
@@ -315,6 +344,7 @@ class Game2048 {
     this.keepPlaying = false;
     this.tileLayer = document.getElementById('tileLayer');
     this.scoreEl = document.getElementById('score');
+    this.scoreBox = document.getElementById('scoreBox');
     this.bestEl = document.getElementById('best');
     this.overlay = document.getElementById('overlay');
     this.overlayText = document.getElementById('overlay-text');
@@ -349,9 +379,6 @@ class Game2048 {
 
   restart() { this.init(); }
 
-  // -----------------------------------------------------------------
-  // Save/Load: serializes the grid state (tile positions and values)
-  // -----------------------------------------------------------------
   saveState() {
     const state = {
       grid: this.serializeGrid(),
@@ -373,7 +400,6 @@ class Game2048 {
     }
     try {
       const state = JSON.parse(raw);
-      // Reconstruct tile objects from saved grid data
       this.grid = new Grid(this.size);
       for (let x = 0; x < this.size; x++) {
         for (let y = 0; y < this.size; y++) {
@@ -415,9 +441,6 @@ class Game2048 {
     setTimeout(() => this.saveIndicator.classList.remove('show'), 1500);
   }
 
-  // -----------------------------------------------------------------
-  // Tile spawning
-  // -----------------------------------------------------------------
   addRandomTile() {
     const cell = this.grid.randomAvailableCell();
     if (cell) {
@@ -427,18 +450,13 @@ class Game2048 {
     }
   }
 
-  // -----------------------------------------------------------------
-  // Movement logic: follows the original 2048 algorithm exactly
-  // -----------------------------------------------------------------
   move(direction) {
     if (this.over && !this.keepPlaying) return;
 
-    // direction: 0=up, 1=right, 2=down, 3=left
     const vector = this.getVector(direction);
     const traversals = this.buildTraversals(vector);
     let moved = false;
 
-    // Save position of every tile (needed for animation) and clear mergedFrom
     this.prepareTiles();
 
     traversals.x.forEach(x => {
@@ -450,24 +468,22 @@ class Game2048 {
           const positions = this.findFarthestPosition(cell, vector);
           const next = positions.next;
 
-          // Check if the next cell has a mergeable tile
           const nextTile = this.grid.cellContent(next);
           if (nextTile && nextTile.value === tile.value && !nextTile.mergedFrom) {
-            // Merge: create a new tile at the destination
+            // Merge
             const merged = new Tile(next.x, next.y, tile.value * 2);
             merged.mergedFrom = [tile, nextTile];
 
             this.grid.insertTile(merged);
             this.grid.removeTile(tile);
 
-            // Update the source tile's position for animation (it slides to merge point)
+            // Converge source tile position to merge point (for animation)
             tile.updatePosition(next);
 
-            // Score
             this.score += merged.value;
             if (merged.value === 2048 && !this.won) this.won = true;
           } else {
-            // Just move to farthest position
+            // Just move
             this.grid.removeTile(tile);
             tile.updatePosition(positions.farthest);
             this.grid.insertTile(tile);
@@ -489,7 +505,6 @@ class Game2048 {
         localStorage.setItem('2048-best', this.best);
       }
 
-      // Auto-save after every move
       this.saveState();
 
       if (this.won && !this.keepPlaying) {
@@ -503,7 +518,6 @@ class Game2048 {
     }
   }
 
-  // Save position of every tile (for animation) and clear mergedFrom
   prepareTiles() {
     this.grid.eachCell((x, y) => {
       const tile = this.grid.cells[x][y];
@@ -530,11 +544,8 @@ class Game2048 {
       traversals.x.push(pos);
       traversals.y.push(pos);
     }
-
-    // Always traverse from the farthest cell in the chosen direction
     if (vector.x === 1) traversals.x.reverse();
     if (vector.y === 1) traversals.y.reverse();
-
     return traversals;
   }
 
@@ -548,15 +559,13 @@ class Game2048 {
     } while (this.grid.withinBounds(current) &&
              this.grid.cellAvailable(current));
 
-    return {
-      farthest: previous,
-      next: current
-    };
+    return { farthest: previous, next: current };
   }
 
   canMove() {
     if (this.grid.availableCells().length) return true;
 
+    this._canMoveResult = false;
     this.grid.eachCell((x, y) => {
       const tile = this.grid.cells[x][y];
       if (tile) {
@@ -577,73 +586,73 @@ class Game2048 {
   }
 
   // -----------------------------------------------------------------
-  // Rendering: clears and rebuilds the tile layer each frame
-  // Uses CSS transitions for smooth tile movement animation
+  // Rendering: follows original 2048 html_actuator.js pattern
   // -----------------------------------------------------------------
   actuate() {
-      // Clear the tile layer
-      this.tileLayer.innerHTML = '';
+    this.tileLayer.innerHTML = '';
 
-      // Render all tiles
-      this.grid.eachCell((x, y) => {
-        const tile = this.grid.cells[x][y];
-        if (tile) {
-          this.addTileToDOM(tile);
-        }
-      });
+    this.grid.eachCell((x, y) => {
+      const tile = this.grid.cells[x][y];
+      if (tile) {
+        this.addTileToDOM(tile);
+      }
+    });
 
-      this.scoreEl.textContent = this.score;
-      this.bestEl.textContent = this.best;
-    }
+    this.scoreEl.textContent = this.score;
+    this.bestEl.textContent = this.best;
+  }
 
   addTileToDOM(tile) {
     const wrapper = document.createElement('div');
     const inner = document.createElement('div');
 
-    // Position class from current tile coordinates
+    // Position class
     const posClass = `tile-position-${tile.x + 1}-${tile.y + 1}`;
     let classes = ['tile', `tile-${tile.value}`, posClass];
 
     if (tile.value > 2048) classes.push('tile-super');
 
-    // Set inner content
+    // Inner div
     inner.classList.add('tile-inner');
     inner.textContent = tile.value;
     wrapper.appendChild(inner);
 
-    // Set size
+    // Size
     wrapper.style.width = this.cellSize + 'px';
     wrapper.style.height = this.cellSize + 'px';
 
-    this.tileLayer.appendChild(wrapper);
-
-    // Animate: moved tiles first render at previous position, then transition
+    // --- Moved tile: render at previous position, then transition ---
     if (tile.previousPosition) {
-      // Set color class (tile-2, tile-8, etc.) for moved tiles too
       wrapper.setAttribute('class', classes.join(' '));
-      // Start at previous position, then requestAnimationFrame updates to current
       const prevX = tile.previousPosition.x * (this.cellSize + this.gap);
       const prevY = tile.previousPosition.y * (this.cellSize + this.gap);
       wrapper.style.transform = `translate(${prevX}px, ${prevY}px)`;
 
+      // Add moving class to enable transition, then update position
+      wrapper.classList.add('moving');
       window.requestAnimationFrame(() => {
         const curX = tile.x * (this.cellSize + this.gap);
         const curY = tile.y * (this.cellSize + this.gap);
         wrapper.style.transform = `translate(${curX}px, ${curY}px)`;
       });
-    } else if (tile.mergedFrom) {
-      // Merged tile: add merged class, then render source tiles
+    }
+    // --- Merged tile: render at destination, then render source tiles ---
+    else if (tile.mergedFrom) {
       classes.push('tile-merged');
       wrapper.setAttribute('class', classes.join(' '));
 
+      // Render source tiles at their original positions (they slide to merge point)
       tile.mergedFrom.forEach(merged => {
         this.addTileToDOM(merged);
       });
-    } else {
-      // New tile: add pop animation
+    }
+    // --- New tile: pop in ---
+    else {
       classes.push('tile-new');
       wrapper.setAttribute('class', classes.join(' '));
     }
+
+    this.tileLayer.appendChild(wrapper);
   }
 
   // -----------------------------------------------------------------
