@@ -85,7 +85,7 @@
     font-weight: 800;
     color: #776e65;
     background: #eee4da;
-    transition: transform 0.15s ease-in-out;
+    transition: transform 0.1s ease-in-out;
     z-index: 1;
   }
   .tile.tile-new {
@@ -598,56 +598,52 @@ class Game2048 {
 
   addTileToDOM(tile) {
     const wrapper = document.createElement('div');
+    const inner = document.createElement('div');
 
-    // Determine CSS classes based on tile state
+    // Position class from current tile coordinates
     const posClass = `tile-position-${tile.x + 1}-${tile.y + 1}`;
     let classes = ['tile', `tile-${tile.value}`, posClass];
 
     if (tile.value > 2048) classes.push('tile-super');
 
-    if (tile.previousPosition) {
-      // Tile moved: start from previous position, then CSS transition animates to new position
-      const prevPosClass = `tile-position-${tile.previousPosition.x + 1}-${tile.previousPosition.y + 1}`;
-      wrapper.className = `tile tile-${tile.value} ${prevPosClass}`;
-      // Force reflow so the browser registers the old position first
-      void wrapper.offsetWidth;
-      wrapper.className = `tile tile-${tile.value} ${posClass}`;
-    } else if (tile.mergedFrom) {
-      // This is a merged tile: render the source tiles first, then this one
-      classes.push('tile-merged');
-      wrapper.className = classes.join(' ');
+    // Set inner content
+    inner.classList.add('tile-inner');
+    inner.textContent = tile.value;
+    wrapper.appendChild(inner);
 
-      // Render the tiles that merged
+    // Set size
+    wrapper.style.width = this.cellSize + 'px';
+    wrapper.style.height = this.cellSize + 'px';
+
+    this.tileLayer.appendChild(wrapper);
+
+    // Animate: moved tiles first render at previous position, then transition
+    if (tile.previousPosition) {
+      // Set color class (tile-2, tile-8, etc.) for moved tiles too
+      wrapper.setAttribute('class', classes.join(' '));
+      // Start at previous position, then requestAnimationFrame updates to current
+      const prevX = tile.previousPosition.x * (this.cellSize + this.gap);
+      const prevY = tile.previousPosition.y * (this.cellSize + this.gap);
+      wrapper.style.transform = `translate(${prevX}px, ${prevY}px)`;
+
+      window.requestAnimationFrame(() => {
+        const curX = tile.x * (this.cellSize + this.gap);
+        const curY = tile.y * (this.cellSize + this.gap);
+        wrapper.style.transform = `translate(${curX}px, ${curY}px)`;
+      });
+    } else if (tile.mergedFrom) {
+      // Merged tile: add merged class, then render source tiles
+      classes.push('tile-merged');
+      wrapper.setAttribute('class', classes.join(' '));
+
       tile.mergedFrom.forEach(merged => {
         this.addTileToDOM(merged);
       });
     } else {
       // New tile: add pop animation
       classes.push('tile-new');
-      wrapper.className = classes.join(' ');
+      wrapper.setAttribute('class', classes.join(' '));
     }
-
-    // Inner content div (for text rendering)
-    const inner = document.createElement('div');
-    inner.style.width = this.cellSize + 'px';
-    inner.style.height = this.cellSize + 'px';
-    inner.style.fontSize = Math.min(this.cellSize * 0.45, 48) + 'px';
-    inner.style.display = 'flex';
-    inner.style.alignItems = 'center';
-    inner.style.justifyContent = 'center';
-    inner.style.borderRadius = '8px';
-    inner.textContent = tile.value;
-    wrapper.appendChild(inner);
-
-    // Position the tile
-    const posX = tile.x * (this.cellSize + this.gap);
-    const posY = tile.y * (this.cellSize + this.gap);
-    wrapper.style.width = this.cellSize + 'px';
-    wrapper.style.height = this.cellSize + 'px';
-    wrapper.style.transform = `translate(${posX}px, ${posY}px)`;
-    wrapper.style.transition = 'transform 0.1s ease-in-out';
-
-    this.tileLayer.appendChild(wrapper);
   }
 
   // -----------------------------------------------------------------
