@@ -156,6 +156,16 @@
     font-size: 14px;
     opacity: 0.6;
   }
+  .save-indicator {
+    margin-top: 8px;
+    color: #776e65;
+    font-size: 12px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .save-indicator.show {
+    opacity: 0.6;
+  }
 </style>
 </head>
 <body>
@@ -188,9 +198,12 @@
 </div>
 
 <div class="controls">
+  <button onclick="game.saveState()">Save</button>
+  <button onclick="game.loadState()">Load</button>
   <button onclick="game.restart()">New Game</button>
 </div>
 <div class="swipe-hint">Swipe to move tiles</div>
+<div class="save-indicator" id="saveIndicator">State saved</div>
 
 <script>
 class Game2048 {
@@ -209,6 +222,7 @@ class Game2048 {
     this.tileMap = new Map();
     this.cellSize = 0;
     this.gap = 10;
+    this.saveIndicator = document.getElementById('saveIndicator');
     this.init();
     this.setupTouch();
     this.setupKeys();
@@ -236,6 +250,50 @@ class Game2048 {
   }
 
   restart() { this.init(); }
+
+  // Save full game state to localStorage
+  saveState() {
+    const state = {
+      grid: this.grid,
+      score: this.score,
+      best: this.best,
+      won: this.won,
+      over: this.over,
+      timestamp: Date.now()
+    };
+    localStorage.setItem('2048-state', JSON.stringify(state));
+    this.showSaveIndicator('State saved');
+  }
+
+  // Load full game state from localStorage
+  loadState() {
+    const raw = localStorage.getItem('2048-state');
+    if (!raw) {
+      this.showSaveIndicator('No saved state');
+      return;
+    }
+    try {
+      const state = JSON.parse(raw);
+      this.grid = state.grid;
+      this.score = state.score;
+      this.best = state.best || this.best;
+      this.won = state.won;
+      this.over = state.over;
+      this.overlay.classList.remove('active');
+      this.tileLayer.innerHTML = '';
+      this.tileMap.clear();
+      this.render();
+      this.showSaveIndicator('State loaded');
+    } catch (e) {
+      this.showSaveIndicator('Load failed');
+    }
+  }
+
+  showSaveIndicator(msg) {
+    this.saveIndicator.textContent = msg;
+    this.saveIndicator.classList.add('show');
+    setTimeout(() => this.saveIndicator.classList.remove('show'), 1500);
+  }
 
   addRandom() {
     const empty = [];
@@ -374,6 +432,8 @@ class Game2048 {
         this.best = this.score;
         localStorage.setItem('2048-best', this.best);
       }
+      // Auto-save after every move
+      this.saveState();
       if (this.won) {
         this.overlayText.textContent = 'You Win!';
         this.overlay.classList.add('active');
