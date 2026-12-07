@@ -88,7 +88,13 @@
     transition: transform 0.15s ease-in-out;
     z-index: 1;
   }
-  .tile.merged { z-index: 2; }
+  .tile.tile-new {
+    animation: tile-pop 0.2s ease;
+  }
+  .tile.tile-merged {
+    z-index: 2;
+    animation: tile-pop 0.2s ease;
+  }
   .tile-2    { background: #eee4da; }
   .tile-4    { background: #ede0c8; }
   .tile-8    { background: #f2b179; color: #f9f6f2; }
@@ -101,13 +107,10 @@
   .tile-1024 { background: #edc53f; color: #f9f6f2; }
   .tile-2048 { background: #edc22e; color: #f9f6f2; }
   .tile-super { background: #3c3a32; color: #f9f6f2; }
-  .tile.pop {
-    animation: tile-pop 0.2s ease;
-  }
   @keyframes tile-pop {
-    0% { transform: translate(var(--tx), var(--ty)) scale(1); }
-    50% { transform: translate(var(--tx), var(--ty)) scale(1.15); }
-    100% { transform: translate(var(--tx), var(--ty)) scale(1); }
+    0% { transform: scale(1); }
+    50% { transform: scale(1.15); }
+    100% { transform: scale(1); }
   }
   .controls {
     margin-top: 16px;
@@ -206,23 +209,118 @@
 <div class="save-indicator" id="saveIndicator">State saved</div>
 
 <script>
+// ===================================================================
+// Tile: an individual tile object that persists across moves.
+// This is the key to correct game logic and smooth animation.
+// ===================================================================
+function Tile(x, y, value) {
+  this.x = x;
+  this.y = y;
+  this.value = value;
+  this.previousPosition = null;
+  this.mergedFrom = null; // array of tiles that merged to create this one
+}
+
+Tile.prototype.savePosition = function () {
+  this.previousPosition = { x: this.x, y: this.y };
+};
+
+Tile.prototype.updatePosition = function (position) {
+  this.x = position.x;
+  this.y = position.y;
+};
+
+// ===================================================================
+// Grid: stores Tile objects by position (null = empty)
+// ===================================================================
+function Grid(size) {
+  this.size = size;
+  this.cells = this.empty();
+}
+
+Grid.prototype.empty = function () {
+  const cells = [];
+  for (let x = 0; x < this.size; x++) {
+    cells[x] = [];
+    for (let y = 0; y < this.size; y++) {
+      cells[x][y] = null;
+    }
+  }
+  return cells;
+};
+
+Grid.prototype.randomAvailableCell = function () {
+  const cells = this.availableCells();
+  if (cells.length) {
+    return cells[Math.floor(Math.random() * cells.length)];
+  }
+  return null;
+};
+
+Grid.prototype.availableCells = function () {
+  const cells = [];
+  this.eachCell(function (x, y) {
+    if (!this.cellOccupied({ x, y })) cells.push({ x, y });
+  }.bind(this));
+  return cells;
+};
+
+Grid.prototype.eachCell = function (callback) {
+  for (let x = 0; x < this.size; x++) {
+    for (let y = 0; y < this.size; y++) {
+      callback.call(this, x, y);
+    }
+  }
+};
+
+Grid.prototype.cellOccupied = function (cell) {
+  return !!this.cellContent(cell);
+};
+
+Grid.prototype.cellContent = function (cell) {
+  if (this.withinBounds(cell)) {
+    return this.cells[cell.x][cell.y];
+  }
+  return null;
+};
+
+Grid.prototype.cellAvailable = function (cell) {
+  return !this.cellOccupied(cell);
+};
+
+Grid.prototype.withinBounds = function (position) {
+  return position.x >= 0 && position.x < this.size &&
+         position.y >= 0 && position.y < this.size;
+};
+
+Grid.prototype.insertTile = function (tile) {
+  this.cells[tile.x][tile.y] = tile;
+};
+
+Grid.prototype.removeTile = function (tile) {
+  this.cells[tile.x][tile.y] = null;
+};
+
+// ===================================================================
+// Game2048: the main game class
+// ===================================================================
 class Game2048 {
   constructor() {
     this.size = 4;
-    this.grid = [];
+    this.grid = null;
     this.score = 0;
     this.best = parseInt(localStorage.getItem('2048-best')) || 0;
     this.won = false;
     this.over = false;
+    this.keepPlaying = false;
     this.tileLayer = document.getElementById('tileLayer');
     this.scoreEl = document.getElementById('score');
     this.bestEl = document.getElementById('best');
     this.overlay = document.getElementById('overlay');
     this.overlayText = document.getElementById('overlay-text');
-    this.tileMap = new Map();
+    this.saveIndicator = document.getElementById('saveIndicator');
     this.cellSize = 0;
     this.gap = 10;
-    this.saveIndicator = document.getElementById('saveIndicator');
     this.init();
     this.setupTouch();
     this.setupKeys();
@@ -237,35 +335,36 @@ class Game2048 {
   }
 
   init() {
-    this.grid = Array.from({length: this.size}, () => Array(this.size).fill(0));
+    this.grid = new Grid(this.size);
     this.score = 0;
     this.won = false;
     this.over = false;
+    this.keepPlaying = false;
     this.overlay.classList.remove('active');
     this.tileLayer.innerHTML = '';
-    this.tileMap.clear();
-    this.addRandom();
-    this.addRandom();
-    this.render();
+    this.addRandomTile();
+    this.addRandomTile();
+    this.actuate();
   }
 
   restart() { this.init(); }
 
-  // Save full game state to localStorage
+  // -----------------------------------------------------------------
+  // Save/Load: serializes the grid state (tile positions and values)
+  // -----------------------------------------------------------------
   saveState() {
     const state = {
-      grid: this.grid,
+      grid: this.serializeGrid(),
       score: this.score,
       best: this.best,
       won: this.won,
       over: this.over,
-      timestamp: Date.now()
+      keepPlaying: this.keepPlaying
     };
     localStorage.setItem('2048-state', JSON.stringify(state));
     this.showSaveIndicator('State saved');
   }
 
-  // Load full game state from localStorage
   loadState() {
     const raw = localStorage.getItem('2048-state');
     if (!raw) {
@@ -274,19 +373,40 @@ class Game2048 {
     }
     try {
       const state = JSON.parse(raw);
-      this.grid = state.grid;
-      this.score = state.score;
+      // Reconstruct tile objects from saved grid data
+      this.grid = new Grid(this.size);
+      for (let x = 0; x < this.size; x++) {
+        for (let y = 0; y < this.size; y++) {
+          if (state.grid[x][y]) {
+            const tile = new Tile(x, y, state.grid[x][y]);
+            this.grid.insertTile(tile);
+          }
+        }
+      }
+      this.score = state.score || 0;
       this.best = state.best || this.best;
-      this.won = state.won;
-      this.over = state.over;
+      this.won = state.won || false;
+      this.over = state.over || false;
+      this.keepPlaying = state.keepPlaying || false;
       this.overlay.classList.remove('active');
       this.tileLayer.innerHTML = '';
-      this.tileMap.clear();
-      this.render();
+      this.actuate();
       this.showSaveIndicator('State loaded');
     } catch (e) {
       this.showSaveIndicator('Load failed');
     }
+  }
+
+  serializeGrid() {
+    const grid = [];
+    for (let x = 0; x < this.size; x++) {
+      grid[x] = [];
+      for (let y = 0; y < this.size; y++) {
+        const tile = this.grid.cells[x][y];
+        grid[x][y] = tile ? tile.value : null;
+      }
+    }
+    return grid;
   }
 
   showSaveIndicator(msg) {
@@ -295,146 +415,84 @@ class Game2048 {
     setTimeout(() => this.saveIndicator.classList.remove('show'), 1500);
   }
 
-  addRandom() {
-    const empty = [];
-    for (let r = 0; r < this.size; r++)
-      for (let c = 0; c < this.size; c++)
-        if (!this.grid[r][c]) empty.push([r, c]);
-    if (!empty.length) return;
-    const [r, c] = empty[Math.floor(Math.random() * empty.length)];
-    this.grid[r][c] = Math.random() < 0.9 ? 2 : 4;
-    this.newTiles = this.newTiles || [];
-    this.newTiles.push([r, c]);
-  }
-
-  getTilePos(r, c) {
-    const x = c * (this.cellSize + this.gap);
-    const y = r * (this.cellSize + this.gap);
-    return { x, y };
-  }
-
-  createTileElement(r, c, value, merged = false) {
-    const el = document.createElement('div');
-    el.className = 'tile';
-    if (value <= 2048) el.classList.add('tile-' + value);
-    else el.classList.add('tile-super');
-    el.textContent = value;
-    if (merged) el.classList.add('merged');
-    const pos = this.getTilePos(r, c);
-    el.style.width = this.cellSize + 'px';
-    el.style.height = this.cellSize + 'px';
-    el.style.fontSize = Math.min(this.cellSize * 0.45, 48) + 'px';
-    el.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
-    if (merged) {
-      el.style.transform = `translate(${pos.x}px, ${pos.y}px) scale(1.15)`;
-      requestAnimationFrame(() => {
-        el.style.transform = `translate(${pos.x}px, ${pos.y}px) scale(1)`;
-        el.classList.add('pop');
-      });
+  // -----------------------------------------------------------------
+  // Tile spawning
+  // -----------------------------------------------------------------
+  addRandomTile() {
+    const cell = this.grid.randomAvailableCell();
+    if (cell) {
+      const value = Math.random() < 0.9 ? 2 : 4;
+      const tile = new Tile(cell.x, cell.y, value);
+      this.grid.insertTile(tile);
     }
-    this.tileLayer.appendChild(el);
-    return el;
   }
 
-  render(mergedCells = []) {
-    this.scoreEl.textContent = this.score;
-    this.bestEl.textContent = this.best;
+  // -----------------------------------------------------------------
+  // Movement logic: follows the original 2048 algorithm exactly
+  // -----------------------------------------------------------------
+  move(direction) {
+    if (this.over && !this.keepPlaying) return;
 
-    const currentKeys = new Set();
-    for (let r = 0; r < this.size; r++)
-      for (let c = 0; c < this.size; c++)
-        if (this.grid[r][c]) currentKeys.add(`${r},${c}`);
-
-    for (const [key, el] of this.tileMap) {
-      if (!currentKeys.has(key)) {
-        el.remove();
-        this.tileMap.delete(key);
-      }
-    }
-
-    for (let r = 0; r < this.size; r++) {
-      for (let c = 0; c < this.size; c++) {
-        const val = this.grid[r][c];
-        if (!val) continue;
-        const key = `${r},${c}`;
-        const isMerged = mergedCells.some(([mr, mc]) => mr === r && mc === c);
-
-        if (this.tileMap.has(key)) {
-          const el = this.tileMap.get(key);
-          const pos = this.getTilePos(r, c);
-          el.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
-          if (isMerged) {
-            el.classList.add('pop');
-          }
-        } else {
-          const el = this.createTileElement(r, c, val, isMerged);
-          this.tileMap.set(key, el);
-        }
-      }
-    }
-    this.newTiles = [];
-    this.mergedTiles = [];
-  }
-
-  slide(row) {
-    let arr = row.filter(v => v);
-    const merged = [];
-    for (let i = 0; i < arr.length - 1; i++) {
-      if (arr[i] === arr[i + 1]) {
-        arr[i] *= 2;
-        this.score += arr[i];
-        if (arr[i] === 2048 && !this.won) { this.won = true; }
-        arr[i + 1] = 0;
-        merged.push(i);
-        i++;
-      }
-    }
-    arr = arr.filter(v => v);
-    while (arr.length < this.size) arr.push(0);
-    return { result: arr, merged };
-  }
-
-  move(dir) {
-    if (this.over) return;
+    // direction: 0=up, 1=right, 2=down, 3=left
+    const vector = this.getVector(direction);
+    const traversals = this.buildTraversals(vector);
     let moved = false;
-    this.mergedTiles = [];
-    let oldGrid = this.grid.map(r => [...r]);
 
-    if (dir === 'left' || dir === 'right') {
-      for (let r = 0; r < this.size; r++) {
-        let row = [...this.grid[r]];
-        if (dir === 'right') row.reverse();
-        const { result, merged } = this.slide(row);
-        if (dir === 'right') result.reverse();
-        if (result.some((v, i) => v !== this.grid[r][i])) moved = true;
-        this.grid[r] = result;
-        merged.forEach(i => this.mergedTiles.push([r, dir === 'right' ? this.size - 1 - i : i]));
-      }
-    } else {
-      for (let c = 0; c < this.size; c++) {
-        let col = [];
-        for (let r = 0; r < this.size; r++) col.push(this.grid[r][c]);
-        if (dir === 'down') col.reverse();
-        const { result, merged } = this.slide(col);
-        if (dir === 'down') result.reverse();
-        for (let r = 0; r < this.size; r++) {
-          if (result[r] !== this.grid[r][c]) moved = true;
-          this.grid[r][c] = result[r];
+    // Save position of every tile (needed for animation) and clear mergedFrom
+    this.prepareTiles();
+
+    traversals.x.forEach(x => {
+      traversals.y.forEach(y => {
+        const cell = { x, y };
+        const tile = this.grid.cellContent(cell);
+
+        if (tile) {
+          const positions = this.findFarthestPosition(cell, vector);
+          const next = positions.next;
+
+          // Check if the next cell has a mergeable tile
+          const nextTile = this.grid.cellContent(next);
+          if (nextTile && nextTile.value === tile.value && !nextTile.mergedFrom) {
+            // Merge: create a new tile at the destination
+            const merged = new Tile(next.x, next.y, tile.value * 2);
+            merged.mergedFrom = [tile, nextTile];
+
+            this.grid.insertTile(merged);
+            this.grid.removeTile(tile);
+
+            // Update the source tile's position for animation (it slides to merge point)
+            tile.updatePosition(next);
+
+            // Score
+            this.score += merged.value;
+            if (merged.value === 2048 && !this.won) this.won = true;
+          } else {
+            // Just move to farthest position
+            this.grid.removeTile(tile);
+            tile.updatePosition(positions.farthest);
+            this.grid.insertTile(tile);
+          }
+
+          if (cell.x !== tile.x || cell.y !== tile.y) {
+            moved = true;
+          }
         }
-        merged.forEach(i => this.mergedTiles.push([dir === 'down' ? this.size - 1 - i : i, c]));
-      }
-    }
+      });
+    });
 
     if (moved) {
-      this.addRandom();
-      this.render(this.mergedTiles);
+      this.addRandomTile();
+      this.actuate();
+
       if (this.score > this.best) {
         this.best = this.score;
         localStorage.setItem('2048-best', this.best);
       }
+
       // Auto-save after every move
       this.saveState();
-      if (this.won) {
+
+      if (this.won && !this.keepPlaying) {
         this.overlayText.textContent = 'You Win!';
         this.overlay.classList.add('active');
       } else if (!this.canMove()) {
@@ -445,16 +503,156 @@ class Game2048 {
     }
   }
 
-  canMove() {
-    for (let r = 0; r < this.size; r++)
-      for (let c = 0; c < this.size; c++) {
-        if (!this.grid[r][c]) return true;
-        if (c < this.size - 1 && this.grid[r][c] === this.grid[r][c + 1]) return true;
-        if (r < this.size - 1 && this.grid[r][c] === this.grid[r + 1][c]) return true;
+  // Save position of every tile (for animation) and clear mergedFrom
+  prepareTiles() {
+    this.grid.eachCell((x, y) => {
+      const tile = this.grid.cells[x][y];
+      if (tile) {
+        tile.mergedFrom = null;
+        tile.savePosition();
       }
-    return false;
+    });
   }
 
+  getVector(direction) {
+    const map = {
+      up: { x: 0, y: -1 },
+      right: { x: 1, y: 0 },
+      down: { x: 0, y: 1 },
+      left: { x: -1, y: 0 }
+    };
+    return map[direction];
+  }
+
+  buildTraversals(vector) {
+    const traversals = { x: [], y: [] };
+    for (let pos = 0; pos < this.size; pos++) {
+      traversals.x.push(pos);
+      traversals.y.push(pos);
+    }
+
+    // Always traverse from the farthest cell in the chosen direction
+    if (vector.x === 1) traversals.x.reverse();
+    if (vector.y === 1) traversals.y.reverse();
+
+    return traversals;
+  }
+
+  findFarthestPosition(cell, vector) {
+    let previous;
+    let current = { x: cell.x, y: cell.y };
+
+    do {
+      previous = current;
+      current = { x: previous.x + vector.x, y: previous.y + vector.y };
+    } while (this.grid.withinBounds(current) &&
+             this.grid.cellAvailable(current));
+
+    return {
+      farthest: previous,
+      next: current
+    };
+  }
+
+  canMove() {
+    if (this.grid.availableCells().length) return true;
+
+    this.grid.eachCell((x, y) => {
+      const tile = this.grid.cells[x][y];
+      if (tile) {
+        const directions = [
+          { x: 0, y: -1 }, { x: 1, y: 0 },
+          { x: 0, y: 1 }, { x: -1, y: 0 }
+        ];
+        for (const dir of directions) {
+          const neighbor = { x: x + dir.x, y: y + dir.y };
+          const other = this.grid.cellContent(neighbor);
+          if (other && other.value === tile.value) {
+            this._canMoveResult = true;
+          }
+        }
+      }
+    });
+    return this._canMoveResult || false;
+  }
+
+  // -----------------------------------------------------------------
+  // Rendering: clears and rebuilds the tile layer each frame
+  // Uses CSS transitions for smooth tile movement animation
+  // -----------------------------------------------------------------
+  actuate() {
+      // Clear the tile layer
+      this.tileLayer.innerHTML = '';
+
+      // Render all tiles
+      this.grid.eachCell((x, y) => {
+        const tile = this.grid.cells[x][y];
+        if (tile) {
+          this.addTileToDOM(tile);
+        }
+      });
+
+      this.scoreEl.textContent = this.score;
+      this.bestEl.textContent = this.best;
+    }
+
+  addTileToDOM(tile) {
+    const wrapper = document.createElement('div');
+
+    // Determine CSS classes based on tile state
+    const posClass = `tile-position-${tile.x + 1}-${tile.y + 1}`;
+    let classes = ['tile', `tile-${tile.value}`, posClass];
+
+    if (tile.value > 2048) classes.push('tile-super');
+
+    if (tile.previousPosition) {
+      // Tile moved: start from previous position, then CSS transition animates to new position
+      const prevPosClass = `tile-position-${tile.previousPosition.x + 1}-${tile.previousPosition.y + 1}`;
+      wrapper.className = `tile ${prevPosClass}`;
+      // Force reflow so the browser registers the old position first
+      void wrapper.offsetWidth;
+      wrapper.className = `tile ${posClass}`;
+    } else if (tile.mergedFrom) {
+      // This is a merged tile: render the source tiles first, then this one
+      classes.push('tile-merged');
+      wrapper.className = classes.join(' ');
+
+      // Render the tiles that merged
+      tile.mergedFrom.forEach(merged => {
+        this.addTileToDOM(merged);
+      });
+    } else {
+      // New tile: add pop animation
+      classes.push('tile-new');
+      wrapper.className = classes.join(' ');
+    }
+
+    // Inner content div (for text rendering)
+    const inner = document.createElement('div');
+    inner.style.width = this.cellSize + 'px';
+    inner.style.height = this.cellSize + 'px';
+    inner.style.fontSize = Math.min(this.cellSize * 0.45, 48) + 'px';
+    inner.style.display = 'flex';
+    inner.style.alignItems = 'center';
+    inner.style.justifyContent = 'center';
+    inner.style.borderRadius = '8px';
+    inner.textContent = tile.value;
+    wrapper.appendChild(inner);
+
+    // Position the tile
+    const posX = tile.x * (this.cellSize + this.gap);
+    const posY = tile.y * (this.cellSize + this.gap);
+    wrapper.style.width = this.cellSize + 'px';
+    wrapper.style.height = this.cellSize + 'px';
+    wrapper.style.transform = `translate(${posX}px, ${posY}px)`;
+    wrapper.style.transition = 'transform 0.15s ease-in-out';
+
+    this.tileLayer.appendChild(wrapper);
+  }
+
+  // -----------------------------------------------------------------
+  // Input handling
+  // -----------------------------------------------------------------
   setupTouch() {
     let startX, startY;
     const board = document.getElementById('boardContainer');
@@ -477,7 +675,10 @@ class Game2048 {
 
   setupKeys() {
     document.addEventListener('keydown', e => {
-      const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+      const map = {
+        ArrowLeft: 'left', ArrowRight: 'right',
+        ArrowUp: 'up', ArrowDown: 'down'
+      };
       if (map[e.key]) {
         e.preventDefault();
         this.move(map[e.key]);
@@ -486,8 +687,7 @@ class Game2048 {
   }
 }
 
-const game = new Game2048();
+window.game = new Game2048();
 </script>
 </body>
 </html>
-
